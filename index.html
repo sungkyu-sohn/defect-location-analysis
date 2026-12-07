@@ -8,33 +8,98 @@
 </head>
 <body>
   <header>
-    <h1>제조 불량 위치 분석 서비스</h1>
-    <p class="subtitle" style="word-break: keep-all;">위치(X, Y)별 불량 값이 담긴 파일에서 불량이 심한 제품부터 근거와 함께 정리해 주는 서비스입니다.</p>
+    <div class="header-inner">
+      <h1>제조 <span class="highlight-blue">불량 위치</span> 분석 서비스</h1>
+      <p class="subtitle">반도체·디스플레이 등 제조 데이터의 위치(X, Y)별 불량 값을 분석해, 불량이 심한 제품부터 근거와 함께 정리해 드립니다.</p>
+      <div class="header-svg" aria-hidden="true">
+        <svg viewBox="0 0 120 120" width="80" height="80">
+          <defs>
+            <radialGradient id="wafer-grad" cx="50%" cy="50%" r="50%">
+              <stop offset="0%" stop-color="#93c5fd" stop-opacity="0.9"/>
+              <stop offset="100%" stop-color="#3b82f6" stop-opacity="0.3"/>
+            </radialGradient>
+            <radialGradient id="wafer-ring" cx="50%" cy="50%" r="50%">
+              <stop offset="85%" stop-color="#3b82f6" stop-opacity="0"/>
+              <stop offset="100%" stop-color="#3b82f6" stop-opacity="0.15"/>
+            </radialGradient>
+          </defs>
+          <circle cx="60" cy="60" r="50" fill="url(#wafer-grad)" stroke="#3b82f6" stroke-width="1.5" opacity="0.8"/>
+          <circle cx="60" cy="60" r="55" fill="url(#wafer-ring)"/>
+          <circle cx="60" cy="60" r="60" fill="none" stroke="#3b82f6" stroke-width="0.5" stroke-dasharray="2 4" opacity="0.4"/>
+          <circle cx="60" cy="60" r="35" fill="none" stroke="#93c5fd" stroke-width="0.5" opacity="0.5"/>
+          <circle cx="60" cy="60" r="20" fill="none" stroke="#93c5fd" stroke-width="0.5" opacity="0.5"/>
+          <circle cx="60" cy="30" r="3" fill="#3b82f6" opacity="0.7"/>
+          <circle cx="60" cy="90" r="3" fill="#3b82f6" opacity="0.7"/>
+          <circle cx="30" cy="60" r="3" fill="#3b82f6" opacity="0.7"/>
+          <circle cx="90" cy="60" r="3" fill="#3b82f6" opacity="0.7"/>
+          <circle cx="42" cy="42" r="2" fill="#60a5fa" opacity="0.6"/>
+          <circle cx="78" cy="42" r="2" fill="#60a5fa" opacity="0.6"/>
+          <circle cx="42" cy="78" r="2" fill="#60a5fa" opacity="0.6"/>
+          <circle cx="78" cy="78" r="2" fill="#60a5fa" opacity="0.6"/>
+        </svg>
+      </div>
+    </div>
   </header>
 
   <main>
-    <section class="samples">
-      <h2>샘플 데이터</h2>
-      <p class="samples-note">아래 샘플은 합성 데이터입니다.</p>
-      <button type="button" class="sample-btn" data-sample="semiconductor">반도체 웨이퍼 샘플</button>
-      <button type="button" class="sample-btn" data-sample="display">디스플레이 패널 샘플</button>
-    </section>
-
     <section class="upload-analysis" id="upload-analysis">
-      <h2>내 파일 분석</h2>
-      <p class="upload-note">파일은 서버로 전송되지 않고 내 브라우저에서 분석됩니다. 데이터 크기에 따라 1분 이상 걸릴 수 있습니다.</p>
-      <input type="file" id="upload-file-input" accept=".csv,.txt">
-      <br>
-      <button type="button" id="upload-run-btn" class="upload-run-btn" disabled>분석 시작</button>
-      <div class="upload-status" id="upload-status">
-        <p class="upload-progress" id="upload-step1">1. 파일을 선택하세요.</p>
-        <p class="upload-progress" id="upload-step2"></p>
-        <p class="upload-progress" id="upload-step3"></p>
-        <p class="upload-progress" id="upload-step4"></p>
-        <p class="upload-progress" id="upload-step5"></p>
-        <p id="upload-result-line"></p>
+      <div class="upload-card-inner">
+        <div class="upload-header">
+          <h2>내 파일 분석</h2>
+          <span class="synthetic-badge">합성 데이터</span>
+        </div>
+        <p class="upload-note">파일은 서버로 전송되지 않고 내 브라우저에서 분석됩니다. 데이터 크기에 따라 1분 이상 걸릴 수 있습니다.</p>
+
+        <div class="file-select-area">
+          <div class="file-select-box">
+            <input type="file" id="upload-file-input" accept=".csv,.txt" hidden>
+            <label for="upload-file-input" class="file-select-label" id="file-select-label">
+              <span class="file-icon">
+                <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2">
+                  <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+                  <polyline points="14 2 14 8 20 8"/>
+                </svg>
+              </span>
+              <span class="file-select-text" id="file-select-text">파일 선택</span>
+              <span class="file-name" id="file-name"></span>
+              <span class="file-check" id="file-check" hidden>
+                <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.5">
+                  <polyline points="20 6 9 17 4 12"/>
+                </svg>
+              </span>
+            </label>
+          </div>
+        </div>
+
+        <button type="button" id="upload-run-btn" class="upload-run-btn" disabled>
+          <span class="btn-icon">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor">
+              <polygon points="5 3 19 12 5 21 5 3"/>
+            </svg>
+          </span>
+          분석 시작
+        </button>
+
+        <div class="upload-progress-bar" id="upload-progress-bar">
+          <div id="upload-status">
+            <div class="progress-steps">
+              <div class="progress-step" id="upload-step1"><span class="step-num">1</span><span class="step-text">파일 선택</span></div>
+              <div class="progress-step" id="upload-step2"><span class="step-num">2</span><span class="step-text">Pyodide 준비</span></div>
+              <div class="progress-step" id="upload-step3"><span class="step-num">3</span><span class="step-text">패키지 설치</span></div>
+              <div class="progress-step" id="upload-step4"><span class="step-num">4</span><span class="step-text">분석 실행</span></div>
+              <div class="progress-step" id="upload-step5"><span class="step-num">5</span><span class="step-text">완료</span></div>
+            </div>
+            <p class="upload-progress-detail" id="upload-result-line"></p>
+          </div>
+        </div>
+        <div class="upload-error" id="upload-error" hidden></div>
+
+        <p class="sample-invite">파일이 없다면 샘플로 체험해 보세요.</p>
+        <div class="sample-btns">
+          <button type="button" class="sample-btn" data-sample="semiconductor">반도체 웨이퍼 샘플</button>
+          <button type="button" class="sample-btn" data-sample="display">디스플레이 패널 샘플</button>
+        </div>
       </div>
-      <div class="upload-error" id="upload-error" hidden></div>
     </section>
 
     <section class="summary" id="summary" hidden>
@@ -95,7 +160,7 @@
 
     <section class="comparison" id="comparison" hidden>
       <h2>로트별·영역별 비교</h2>
-      <div class="lots-table-wrapper">
+      <div class="lots-table-wrapper" id="lots-table-wrapper">
         <h3>로트별 요약</h3>
         <table class="data-table" id="lots-table">
           <thead>
@@ -136,7 +201,6 @@
   <footer>
     <p>통계적 선별 결과이며 원인을 단정하지 않습니다.</p>
     <p class="data-processing" id="data-processing" style="display:none;">데이터 처리 내역: 원본 행 수 <span id="original-rows">-</span>, 중복 제거 수 <span id="dedup-rows">-</span>, 제품 수 <span id="product-count">-</span></p>
-    <p class="synthetic-note">샘플은 합성 데이터입니다.</p>
   </footer>
 
   <script src="https://cdn.jsdelivr.net/pyodide/v0.28.0/full/pyodide.js"></script>
