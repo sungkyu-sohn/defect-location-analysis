@@ -521,8 +521,9 @@ def main():
         if r.fail_rate <= 0:
             return "none"
         if r.fail_rate >= a.alert_rate:
-            # 긴급·주의 구분: flag_count 2이면 긴급, 1이면 주의
-            if r.flag_count >= 2:
+            # 긴급·주의 구분: 불량률이 기준의 2배 이상이거나, 불량률 이상과 위치 군집이
+            # 모두 확인되면(flag_count 2) 긴급, 그 외 기준 이상은 주의
+            if r.fail_rate >= a.alert_rate * 2 or r.flag_count >= 2:
                 return "긴급"
             else:
                 return "주의"
