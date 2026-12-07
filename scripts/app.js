@@ -31,7 +31,6 @@ function loadSample(type) {
     })
     .catch(error => {
       console.error('데이터 로드 오류:', error);
-      alert('샘플 데이터를 불러오지 못했습니다.');
     });
 }
 
@@ -47,6 +46,13 @@ function renderAll() {
   failuresSection.hidden = false;
   anomaliesSection.hidden = false;
   comparisonSection.hidden = false;
+  
+  // 데이터 처리 내역 표시
+  const dp = document.getElementById('data-processing');
+  if (dp) dp.style.display = 'block';
+  
+  // 솔라 프로 해석 요청 트리거
+  triggerInterpretation();
 }
 
 // Render summary
@@ -438,3 +444,483 @@ document.addEventListener('DOMContentLoaded', () => {
   anomaliesSection.hidden = true;
   comparisonSection.hidden = true;
 });
+
+// DOM 요소 가져오기
+const interpretationSection = document.getElementById('interpretation');
+const interpretationLoading = document.getElementById('interpretation-loading');
+const interpretationError = document.getElementById('interpretation-error');
+const interpretationContent = document.getElementById('interpretation-content');
+const inspectionRequestSection = document.getElementById('inspection-request');
+const requestLoading = document.getElementById('request-loading');
+const requestContent = document.getElementById('request-content');
+const copyRequestBtn = document.getElementById('copy-request-btn');
+const copyNotification = document.getElementById('copy-notification');
+
+// 업로드 분석 DOM 요소
+const uploadFileInput = document.getElementById('upload-file-input');
+const uploadRunBtn = document.getElementById('upload-run-btn');
+const uploadStatus = document.getElementById('upload-status');
+const uploadStep1 = document.getElementById('upload-step1');
+const uploadStep2 = document.getElementById('upload-step2');
+const uploadStep3 = document.getElementById('upload-step3');
+const uploadStep4 = document.getElementById('upload-step4');
+const uploadStep5 = document.getElementById('upload-step5');
+const uploadResultLine = document.getElementById('upload-result-line');
+const uploadError = document.getElementById('upload-error');
+let pyodide = null;
+
+// API 키 입력 요소
+// API 키는 서버에서 환경변수(UPSTAGE_API_KEY)로 관리됨
+
+// 솔라 프로 해석 요청 트리거
+function triggerInterpretation() {
+  // 로딩 표시
+  interpretationLoading.hidden = false;
+  interpretationLoading.style.display = 'block';
+  requestLoading.hidden = false;
+  requestLoading.style.display = 'block';
+  interpretationError.hidden = true;
+  interpretationError.style.display = 'none';
+  interpretationContent.innerHTML = '';
+  
+  // 요약 데이터 준비 및 호출
+  const summary = prepareSummary();
+  fetchInterpretation(summary);
+}
+
+// 요약 데이터 준비
+function prepareSummary() {
+  const { all_wafers, lot_bias_summary, repeat_positions } = currentData;
+  
+  // 긴급·주의 제품 (상위 10개)
+  const urgentWarn = all_wafers
+    .filter(w => w.flag_level === '긴급' || w.flag_level === '주의')
+    .sort((a, b) => b.fail_rate - a.fail_rate)
+    .slice(0, 10);
+  
+  // 이상 징후가 있는 참고 제품
+  const referenceWithAnomaly = all_wafers
+    .filter(w => w.flag_level === '참고' && w.has_anomaly)
+    .sort((a, b) => b.fail_rate - a.fail_rate)
+    .slice(0, 5);
+  
+  // 로트 몰림
+  const biasedLots = (lot_bias_summary || [])
+    .filter(l => l.is_biased)
+    .map(l => ({
+      lot: l.lot,
+      mean_fail_rate: l.mean_fail_rate,
+      other_mean: l.other_mean,
+    }));
+  
+  // 반복 불량 위치
+  const repeatPositions = (repeat_positions?.items || []).map(p => ({
+    x: p.x,
+    y: p.y,
+    rate: p.rate,
+    lots_high: p.lots_high,
+    lots_total: p.lots_total,
+  }));
+  
+  return {
+    product_count: all_wafers.length,
+    summary_rate: SUMMARY_RATE,
+    urgent_products: urgentWarn.map(w => ({
+      id: w.id,
+      lot: w.lot,
+      fail_rate: w.fail_rate,
+      flag_level: w.flag_level,
+      anomaly_text: w.anomalies?.map(a => a.text).join(' / ') || '',
+    })),
+    reference_with_anomaly_count: referenceWithAnomaly.length,
+    reference_with_anomaly_examples: referenceWithAnomaly.map(w => ({
+      id: w.id,
+      lot: w.lot,
+      fail_rate: w.fail_rate,
+      anomaly_text: w.anomalies?.map(a => a.text).join(' / ') || '',
+    })),
+    lot_bias: biasedLots,
+    repeat_positions: repeatPositions,
+  };
+}
+
+// 솔라 프로 호출
+async function fetchInterpretation(summary) {
+  try {
+    const response = await fetch('/api/interpret', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        summary: summary,
+      }),
+      signal: AbortSignal.timeout(25000),
+    });
+    
+    if (!response.ok) {
+      const errorData = await response.json().catch(() => ({}));
+      throw new Error(errorData.error || `HTTP 오류: ${response.status}`);
+    }
+    
+    const data = await response.json();
+    
+    // 검증
+    const validationResult = validateResponse(summary, data);
+    if (!validationResult.valid) {
+      console.warn('검증 실패:', validationResult.reason);
+      showInterpretationError('해석 문장을 검증할 수 없어 템플릿만 표시합니다.');
+      buildAndShowInspectionRequest(null);
+      return;
+    }
+    
+    // 해석 표시
+    interpretationLoading.hidden = true;
+    interpretationLoading.style.display = 'none';
+    requestLoading.hidden = true;
+    requestLoading.style.display = 'none';
+    
+    interpretationContent.innerHTML = data.interpretation;
+    interpretationSection.hidden = false;
+    interpretationSection.style.display = 'block';
+    
+    // 요청서 표시
+    buildAndShowInspectionRequest(data.request_summary);
+    
+
+  } catch (error) {
+    console.error('솔라 프로 호출 오류:', error);
+    interpretationLoading.hidden = true;
+    interpretationLoading.style.display = 'none';
+    requestLoading.hidden = true;
+    requestLoading.style.display = 'none';
+    
+    if (error.name === 'TimeoutError' || error.message.includes('timeout')) {
+      showInterpretationError('해석이 시간 초과되어 불러오지 못했습니다. 위 숫자 결과는 그대로 유효합니다.');
+    } else {
+      showInterpretationError('해석을 불러오지 못했습니다. 위 숫자 결과는 그대로 유효합니다.');
+    }
+    
+    buildAndShowInspectionRequest(null);
+  }
+}
+
+// 검증 함수
+function validateResponse(summary, response) {
+  if (!response?.interpretation || !response?.request_summary) {
+    return { valid: false, reason: '출력 형식 오류' };
+  }
+  
+  const inputNumbers = extractNumbers(summary);
+  const interpNumbers = extractNumbers(response.interpretation);
+  const requestNumbers = extractNumbers(response.request_summary);
+  
+  for (const num of [...interpNumbers, ...requestNumbers]) {
+    if (num >= 0 && num <= 1 && num !== Math.round(num)) {
+      continue;
+    }
+    if (num > 1 && num <= 100 && num === Math.round(num)) {
+      if (!inputNumbers.has(num)) {
+        return { valid: false, reason: `입력에 없는 퍼센트 ${num}%가 응답에 포함됨` };
+      }
+    }
+    if (num > 100 || (num > 1 && num !== Math.round(num))) {
+      if (!inputNumbers.has(num)) {
+        return { valid: false, reason: `입력에 없는 숫자 ${num}가 응답에 포함됨` };
+      }
+    }
+  }
+  
+  return { valid: true };
+}
+
+// 숫자 추출
+function extractNumbers(obj) {
+  const numbers = new Set();
+  const ROUND = 0.001;
+  
+  function roundNum(n) {
+    return Math.round(n / ROUND) * ROUND;
+  }
+  
+  function extract(value) {
+    if (typeof value === 'number') {
+      numbers.add(roundNum(value));
+    } else if (typeof value === 'string') {
+      // 퍼센트 숫자 추출 (예: "24.6%" → 0.246)
+      const pctMatches = value.match(/(\d+\.?\d*)\s*%/g);
+      if (pctMatches) {
+        pctMatches.forEach(m => {
+          const n = parseFloat(m);
+          if (!isNaN(n)) numbers.add(roundNum(n / 100));
+        });
+      }
+      // 일반 숫자 추출 (% 뒤의 숫자는 제외)
+      let remaining = value;
+      if (pctMatches) {
+        pctMatches.forEach(m => {
+          remaining = remaining.replace(m, '');
+        });
+      }
+      const numMatches = remaining.match(/\b(\d+\.?\d*)\b/g);
+      if (numMatches) {
+        numMatches.forEach(m => {
+          const n = parseFloat(m);
+          if (!isNaN(n)) numbers.add(roundNum(n));
+        });
+      }
+    } else if (Array.isArray(value)) {
+      value.forEach(extract);
+    } else if (typeof value === 'object' && value !== null) {
+      Object.values(value).forEach(extract);
+    }
+  }
+  
+  extract(obj);
+  return numbers;
+}
+
+// 템플릿 기반 점검 요청서 생성
+function buildInspectionRequest(aiSummary) {
+  const { all_wafers, lot_bias_summary, repeat_positions } = currentData;
+  
+  const urgentWarn = all_wafers
+    .filter(w => w.flag_level === '긴급' || w.flag_level === '주의')
+    .sort((a, b) => b.fail_rate - a.fail_rate)
+    .slice(0, 10);
+  
+  const remainingCount = all_wafers.filter(w => 
+    (w.flag_level === '긴급' || w.flag_level === '주의') && 
+    !urgentWarn.some(uw => uw.id === w.id)
+  ).length;
+  
+  const biasedLots = (lot_bias_summary || [])
+    .filter(l => l.is_biased)
+    .map(l => `로트 ${l.lot} 평균 불량률 ${(l.mean_fail_rate * 100).toFixed(1)}% (다른 로트 평균 ${(l.other_mean * 100).toFixed(1)}%)`);
+  
+  const repeatPositions = (repeat_positions?.items || []).map(p => `위치 (${p.x}, ${p.y}) 불량률 ${(p.rate * 100).toFixed(1)}% (${p.lots_high}/${p.lots_total} 로트)`);
+  
+  let requestHtml = '';
+  
+  requestHtml += `<h3>점검 요청서 초안</h3>`;
+  requestHtml += `<p><strong>대상:</strong> ${currentSample === 'semiconductor' ? '반도체 웨이퍼' : '디스플레이 패널'} 불량 위치 분석 결과</p>`;
+  requestHtml += `<p><strong>분석일:</strong> ${new Date().toLocaleDateString('ko-KR')}</p>`;
+  requestHtml += `<p><strong>전체 제품 수:</strong> ${all_wafers.length}개 | <strong>우선 확인 기준:</strong> ${SUMMARY_RATE * 100}% 이상</p>`;
+  requestHtml += `<p><strong>불량 제품 수:</strong> ${all_wafers.filter(w => w.fail_rate > 0).length}개 | <strong>이상 징후 있는 제품:</strong> ${all_wafers.filter(w => w.has_anomaly).length}개</p>`;
+  
+  if (aiSummary) {
+    requestHtml += `<p><em>${aiSummary}</em></p>`;
+  }
+  
+  requestHtml += `<h4>우선 확인 대상 제품 (불량률 높은 순, 최대 10개)</h4>`;
+  requestHtml += `<ul>`;
+  urgentWarn.forEach(w => {
+    requestHtml += `<li><strong>${w.id}</strong> (로트 ${w.lot}) - 불량률 ${(w.fail_rate * 100).toFixed(1)}% [${w.flag_level}]`;
+    if (w.anomalies && w.anomalies.length > 0) {
+      requestHtml += `<br>${w.anomalies.map(a => a.text).join('; ')}`;
+    }
+    requestHtml += `</li>`;
+  });
+  if (remainingCount > 0) {
+    requestHtml += `<li><em>나머지 ${remainingCount}개 제품 (생략)</em></li>`;
+  }
+  requestHtml += `</ul>`;
+  
+  if (biasedLots.length > 0) {
+    requestHtml += `<h4>로트 몰림</h4>`;
+    requestHtml += `<ul>`;
+    biasedLots.forEach(text => {
+      requestHtml += `<li>${text}</li>`;
+    });
+    requestHtml += `</ul>`;
+  }
+  
+  if (repeatPositions.length > 0) {
+    requestHtml += `<h4>반복 불량 위치</h4>`;
+    requestHtml += `<ul>`;
+    repeatPositions.forEach(text => {
+      requestHtml += `<li>${text}</li>`;
+    });
+    requestHtml += `</ul>`;
+  }
+  
+  requestHtml += `<h4>요청 사항</h4>`;
+  requestHtml += `<ol>`;
+  requestHtml += `<li>불량률이 높은 제품(${urgentWarn.length}개)에 대해 현장 확인 권장</li>`;
+  requestHtml += `<li>반복 불량 위치(${repeatPositions.length}곳)에 대해 공정 점검 권장</li>`;
+  if (biasedLots.length > 0) {
+    requestHtml += `<li>로트 간 불량률 차이가 큰 로트(${biasedLots.length}개)에 대해 로트별 공정 조건 확인 권장</li>`;
+  }
+  requestHtml += `<li>이상 징후(군집, 영역 몰림)가 있는 제품은 통계적 선별 결과이므로 원인 단정이 아닌 확인 목적으로 접근 권장</li>`;
+  requestHtml += `</ol>`;
+  
+  requestHtml += `<hr>`;
+  requestHtml += `<p style="font-size: 0.875rem; color: #64748b;">통계적 선별 결과이며 원인을 단정하지 않습니다.</p>`;
+  
+  return requestHtml;
+}
+
+// 점검 요청서 표시
+function buildAndShowInspectionRequest(aiSummary) {
+  const requestHtml = buildInspectionRequest(aiSummary);
+  requestContent.innerHTML = requestHtml;
+  inspectionRequestSection.hidden = false;
+  inspectionRequestSection.style.display = 'block';
+  copyRequestBtn.hidden = false;
+  copyRequestBtn.style.display = 'block';
+}
+
+// 복사 버튼
+copyRequestBtn.addEventListener('click', () => {
+  const text = requestContent.innerText;
+  navigator.clipboard.writeText(text).then(() => {
+    copyNotification.hidden = false;
+    copyNotification.style.display = 'block';
+    setTimeout(() => {
+      copyNotification.hidden = true;
+      copyNotification.style.display = 'none';
+    }, 2000);
+  }).catch(() => {
+    const textarea = document.createElement('textarea');
+    textarea.value = text;
+    document.body.appendChild(textarea);
+    textarea.select();
+    try {
+      document.execCommand('copy');
+      copyNotification.hidden = false;
+      copyNotification.style.display = 'block';
+      setTimeout(() => {
+        copyNotification.hidden = true;
+        copyNotification.style.display = 'none';
+      }, 2000);
+    } catch (e) {
+      console.error('복사 실패:', e);
+    }
+    document.body.removeChild(textarea);
+  });
+});
+
+// 해석 오류 표시
+function showInterpretationError(message) {
+  interpretationError.textContent = message;
+  interpretationError.hidden = false;
+  interpretationError.style.display = 'block';
+  interpretationContent.innerHTML = '';
+  interpretationSection.hidden = false;
+  interpretationSection.style.display = 'block';
+}
+
+// 업로드 파일 선택
+uploadFileInput.addEventListener('change', (e) => {
+  const file = e.target.files[0];
+  if (file) {
+    uploadStep1.textContent = `1. 파일 선택: ${file.name} (${(file.size / 1024 / 1024).toFixed(2)} MB)`;
+    uploadRunBtn.disabled = false;
+  } else {
+    uploadStep1.textContent = '1. 파일을 선택하세요.';
+    uploadRunBtn.disabled = true;
+  }
+});
+
+// 분석 시작 버튼
+uploadRunBtn.addEventListener('click', runUploadAnalysis);
+
+// Pyodide 업로드 분석 함수
+async function runUploadAnalysis() {
+  if (!uploadFileInput.files[0]) return;
+
+  uploadRunBtn.disabled = true;
+  uploadError.hidden = true;
+  uploadError.style.display = 'none';
+  uploadResultLine.textContent = '';
+
+  const overallStart = Date.now();
+
+  try {
+    // Pyodide 로딩 (첫 업로드 때만)
+    uploadStep2.textContent = '2. Pyodide 준비 중...';
+    const loadStart = Date.now();
+    if (!pyodide) {
+      const loadPyodide = window.loadPyodide;
+      if (!loadPyodide) throw new Error('Pyodide 로드 함수를 찾을 수 없습니다.');
+      pyodide = await loadPyodide();
+    }
+    const loadMs = Math.round((Date.now() - loadStart) / 1000);
+    uploadStep2.textContent = `2. Pyodide 준비 완료 (${loadMs}초)`;
+
+    // 패키지 설치
+    uploadStep3.textContent = '3. 패키지 설치 중...';
+    const pkgStart = Date.now();
+    await pyodide.loadPackage(['numpy', 'pandas', 'scipy']);
+    const pkgMs = Math.round((Date.now() - pkgStart) / 1000);
+    uploadStep3.textContent = `3. 패키지 설치 완료 (${pkgMs}초)`;
+
+    // CSV 파일을 ArrayBuffer로 읽고 Uint8Array로 Pyodide FS에 쓰기
+    uploadStep4.textContent = '4. CSV 읽는 중...';
+    const csvStart = Date.now();
+    const file = uploadFileInput.files[0];
+    const csvBuffer = await file.arrayBuffer();
+    const csvBytes = new Uint8Array(csvBuffer);
+    const csvMs = Math.round((Date.now() - csvStart) / 1000);
+    uploadStep4.textContent = `4. CSV 읽음 (${csvMs}초, ${csvBytes.length}바이트)`;
+
+    const csvPath = '/tmp/input.csv';
+    pyodide.FS.writeFile(csvPath, csvBytes);
+
+    // analyze_wafer.py 다운로드 및 FS에 쓰기
+    uploadStep5.textContent = '5. 분석 스크립트 준비 중...';
+    const scriptStart = Date.now();
+    const scriptResponse = await fetch('scripts/analyze_wafer.py');
+    const scriptText = await scriptResponse.text();
+    const scriptMs = Math.round((Date.now() - scriptStart) / 1000);
+    uploadStep5.textContent = `5. 스크립트 준비 완료 (${scriptMs}초)`;
+
+    const scriptPath = '/tmp/analyze_wafer.py';
+    pyodide.FS.writeFile(scriptPath, scriptText);
+
+    // 분석 실행
+    uploadStep5.textContent = '5. 분석 실행 중...';
+    const analyzeStart = Date.now();
+
+    await pyodide.runPythonAsync(`
+import sys
+import runpy
+
+sys.argv = ['analyze_wafer.py', '${csvPath}', '--out', '/tmp/result.json']
+runpy.run_path('${scriptPath}', run_name='__main__')
+`);
+
+    const analyzeMs = Math.round((Date.now() - analyzeStart) / 1000);
+    uploadStep5.textContent = `5. 분석 완료 (${analyzeMs}초)`;
+
+    // 결과 JSON 읽기
+    const resultText = pyodide.FS.readFile('/tmp/result.json', { encoding: 'utf8' });
+    const result = JSON.parse(resultText);
+
+    // 현재 데이터에 설정
+    currentSample = 'upload';
+    currentData = result;
+
+    // 화면 렌더링 (renderAll 사용)
+    renderAll();
+
+    const totalSec = Math.round((Date.now() - overallStart) / 1000);
+    uploadResultLine.innerHTML = `<span class="done">✓ 분석 완료</span> — 전체 ${totalSec}초`;
+
+  } catch (err) {
+    uploadResultLine.innerHTML = '';
+    uploadError.hidden = false;
+    uploadError.style.display = 'block';
+    uploadError.innerHTML = `<strong>분석에 실패했습니다.</strong> 파일 형식(위치 X, Y와 불량 값이 있는 CSV/TXT)을 확인해 주세요.<br><span class="tech-error">${err.message || err}</span>`;
+    console.error('업로드 분석 오류:', err);
+  } finally {
+    uploadRunBtn.disabled = false;
+  }
+}
+
+// 업로드 오류 표시
+function showUploadError(message, techMessage) {
+  uploadError.hidden = false;
+  uploadError.style.display = 'block';
+  uploadError.innerHTML = `<strong>${message}</strong><br><span class="tech-error">${techMessage}</span>`;
+}

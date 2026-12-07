@@ -583,3 +583,138 @@ footer .synthetic-note {
     margin-bottom: 0;
   }
 }
+
+/* 해석 및 점검 요청서 섹션 */
+.interpretation,
+.inspection-request {
+  margin-top: 2rem;
+}
+
+.loading-message {
+  background: #fef3c7;
+  border: 1px solid #fcd34d;
+  color: #92400e;
+  padding: 1rem;
+  border-radius: 6px;
+  text-align: center;
+  font-weight: 600;
+}
+
+.error-message {
+  background: #fef2f2;
+  border: 1px solid #fca5a5;
+  color: #991b1b;
+  padding: 1rem;
+  border-radius: 6px;
+  text-align: center;
+  font-weight: 600;
+}
+
+#interpretation-content {
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 6px;
+  padding: 1.5rem;
+  white-space: pre-wrap;
+}
+
+.copy-btn {
+  background: #2563eb;
+  color: white;
+  border: none;
+  padding: 0.75rem 1.5rem;
+  font-size: 1rem;
+  font-weight: 600;
+  border-radius: 6px;
+  cursor: pointer;
+  margin-top: 1rem;
+  transition: background 0.2s;
+}
+
+.copy-btn:hover {
+  background: #1d4ed8;
+}
+
+.copy-notification {
+  background: #dcfce7;
+  border: 1px solid #86efac;
+  color: #166534;
+  padding: 0.75rem 1rem;
+  border-radius: 6px;
+  margin-top: 0.5rem;
+  text-align: center;
+  font-weight: 600;
+}
+
+/* 업로드 분석 섹션 */
+.upload-analysis {
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  padding: 1rem;
+  margin-top: 1.5rem;
+}
+
+.upload-analysis h2 {
+  margin-top: 0;
+  font-size: 1.125rem;
+}
+
+.upload-note {
+  color: #64748b;
+  font-size: 0.875rem;
+  margin-bottom: 1rem;
+}
+
+#upload-file-input {
+  margin: 0.5rem 0;
+}
+
+.upload-run-btn {
+  padding: 0.5rem 1rem;
+  background: #2563eb;
+  color: white;
+  border: none;
+  border-radius: 6px;
+  cursor: pointer;
+  font-weight: 600;
+  margin-top: 0.5rem;
+}
+
+.upload-run-btn:disabled {
+  background: #94a3b8;
+  cursor: not-allowed;
+}
+
+.upload-status {
+  margin-top: 1rem;
+}
+
+.upload-progress {
+  color: #64748b;
+  margin: 0.25rem 0;
+  font-size: 0.875rem;
+}
+
+.upload-result-line {
+  margin-top: 0.5rem;
+}
+
+.upload-error {
+  margin-top: 1rem;
+  padding: 1rem;
+  background: #fef2f2;
+  border: 1px solid #fca5a5;
+  border-radius: 6px;
+  color: #991b1b;
+  font-size: 0.875rem;
+}
+
+.tech-error {
+  display: block;
+  margin-top: 0.5rem;
+  color: #dc2626;
+  font-family: monospace;
+  font-size: 0.8125rem;
+  word-break: break-all;
+}
