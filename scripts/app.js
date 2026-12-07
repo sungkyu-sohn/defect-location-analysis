@@ -549,16 +549,49 @@ async function fetchInterpretation(summary) {
     
     const data = await response.json();
     
-    // 검증
+    // 검증 (1차)
     const validationResult = validateResponse(summary, data);
     if (!validationResult.valid) {
-      console.warn('검증 실패:', validationResult.reason);
-      showInterpretationError('해석 문장을 검증할 수 없어 템플릿만 표시합니다.');
-      buildAndShowInspectionRequest(null);
-      return;
+      console.warn('검증 실패 (1차):', validationResult.reason);
+      // 1회 재시도 (로딩 유지)
+      try {
+        const retryResponse = await fetch('/api/interpret', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ summary: summary }),
+          signal: AbortSignal.timeout(25000),
+        });
+        if (!retryResponse.ok) {
+          const retryErrorData = await retryResponse.json().catch(() => ({}));
+          throw new Error(retryErrorData.error || `HTTP 오류: ${retryResponse.status}`);
+        }
+        const retryData = await retryResponse.json();
+        const retryValidationResult = validateResponse(summary, retryData);
+        if (!retryValidationResult.valid) {
+          console.warn('검증 실패 (2차):', retryValidationResult.reason);
+          showInterpretationError('해석 문장을 검증할 수 없어 템플릿만 표시합니다.');
+          buildAndShowInspectionRequest(null);
+          return;
+        }
+        // 재시도 성공 → 해석 표시
+        interpretationLoading.hidden = true;
+        interpretationLoading.style.display = 'none';
+        requestLoading.hidden = true;
+        requestLoading.style.display = 'none';
+        interpretationContent.innerHTML = retryData.interpretation;
+        interpretationSection.hidden = false;
+        interpretationSection.style.display = 'block';
+        buildAndShowInspectionRequest(retryData.request_summary);
+        return;
+      } catch (retryError) {
+        console.error('재시도 오류:', retryError);
+        showInterpretationError('해석 문장을 검증할 수 없어 템플릿만 표시합니다.');
+        buildAndShowInspectionRequest(null);
+        return;
+      }
     }
     
-    // 해석 표시
+    // 해석 표시 (1차 성공)
     interpretationLoading.hidden = true;
     interpretationLoading.style.display = 'none';
     requestLoading.hidden = true;
@@ -595,24 +628,79 @@ function validateResponse(summary, response) {
     return { valid: false, reason: '출력 형식 오류' };
   }
   
-  const inputNumbers = extractNumbers(summary);
-  const interpNumbers = extractNumbers(response.interpretation);
-  const requestNumbers = extractNumbers(response.request_summary);
+  // 입력 summary에서 비율 값 추출 (fail_rate, rate, mean_fail_rate, other_mean 등)
+  const inputRates = new Set();
+  function collectRates(obj) {
+    if (typeof obj === 'number') {
+      if (obj >= 0 && obj <= 1) {
+        inputRates.add(obj);
+      }
+    } else if (typeof obj === 'string') {
+      for (const m of obj.matchAll(/(\d+\.?\d*)\s*%/g)) {
+        const n = parseFloat(m[1]);
+        if (!isNaN(n) && n >= 0 && n <= 100) {
+          inputRates.add(n / 100);
+        }
+      }
+    } else if (Array.isArray(obj)) {
+      obj.forEach(collectRates);
+    } else if (typeof obj === 'object' && obj !== null) {
+      Object.values(obj).forEach(collectRates);
+    }
+  }
+  collectRates(summary);
   
-  for (const num of [...interpNumbers, ...requestNumbers]) {
-    if (num >= 0 && num <= 1 && num !== Math.round(num)) {
-      continue;
-    }
-    if (num > 1 && num <= 100 && num === Math.round(num)) {
-      if (!inputNumbers.has(num)) {
-        return { valid: false, reason: `입력에 없는 퍼센트 ${num}%가 응답에 포함됨` };
+  // 고정 기준값 10%는 입력에 없어도 항상 허용
+  inputRates.add(0.10);
+  
+  // 퍼센트 숫자(15.9% 형태)만 검증, 정수는 검증하지 않음
+  const pctPattern = /(\d+\.?\d*)\s*%/g;
+  
+  function checkText(text) {
+    if (!text) return true;
+    let match;
+    while ((match = pctPattern.exec(text)) !== null) {
+      const pctValue = parseFloat(match[1]);
+      if (isNaN(pctValue) || pctValue <= 0 || pctValue > 100) continue;
+      const rateValue = pctValue / 100;
+      let found = false;
+      for (const inputRate of inputRates) {
+        if (Math.abs(rateValue - inputRate) <= 0.005) {
+          found = true;
+          break;
+        }
       }
+      if (!found) return false;
     }
-    if (num > 100 || (num > 1 && num !== Math.round(num))) {
-      if (!inputNumbers.has(num)) {
-        return { valid: false, reason: `입력에 없는 숫자 ${num}가 응답에 포함됨` };
+    return true;
+  }
+  
+  // 0~1 사이 소수(0.159 등)가 문장에 있으면 입력으로 보고 비교 (±0.001)
+  const decimalPattern = /(?<!\d)(\d+\.\d{3,})(?!\d|%)/g;
+  
+  function checkDecimals(text) {
+    if (!text) return true;
+    let match;
+    while ((match = decimalPattern.exec(text)) !== null) {
+      const val = parseFloat(match[1]);
+      if (isNaN(val) || val <= 0 || val >= 1) continue;
+      let found = false;
+      for (const inputRate of inputRates) {
+        if (Math.abs(val - inputRate) <= 0.001) {
+          found = true;
+          break;
+        }
       }
+      if (!found) return false;
     }
+    return true;
+  }
+  
+  if (!checkText(response.interpretation) || !checkDecimals(response.interpretation)) {
+    return { valid: false, reason: '해석 문장에 입력에 없는 비율이 포함됨' };
+  }
+  if (!checkText(response.request_summary) || !checkDecimals(response.request_summary)) {
+    return { valid: false, reason: '요청서 문장에 입력에 없는 비율이 포함됨' };
   }
   
   return { valid: true };
@@ -792,6 +880,11 @@ function showInterpretationError(message) {
   interpretationContent.innerHTML = '';
   interpretationSection.hidden = false;
   interpretationSection.style.display = 'block';
+  // 로딩 요소 숨기기
+  interpretationLoading.hidden = true;
+  interpretationLoading.style.display = 'none';
+  requestLoading.hidden = true;
+  requestLoading.style.display = 'none';
 }
 
 // 업로드 파일 선택
