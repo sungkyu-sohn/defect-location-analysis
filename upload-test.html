@@ -30,12 +30,13 @@
     <p class="progress" id="step3"></p>
     <p class="progress" id="step4"></p>
     <p class="progress" id="step5"></p>
+    <p class="progress" id="step6"></p>
     <p id="result-line"></p>
   </div>
 
   <pre id="result-box"></pre>
 
-  <script src="https://cdn.jsdelivr.net/pyodide/v0.25.0/full/pyodide.js"></script>
+  <script src="https://cdn.jsdelivr.net/pyodide/stable/full/pyodide.js"></script>
   <script>
     let pyodide = null;
     let selectedFile = null;
@@ -47,6 +48,7 @@
     const step3 = document.getElementById('step3');
     const step4 = document.getElementById('step4');
     const step5 = document.getElementById('step5');
+    const step6 = document.getElementById('step6');
     const resultLine = document.getElementById('result-line');
     const resultBox = document.getElementById('result-box');
 
@@ -62,7 +64,7 @@
     });
 
     runBtn.addEventListener('click', async () => {
-      if (!selectedFile || !pyodide) return;
+      if (!selectedFile) return;
 
       runBtn.disabled = true;
       resultBox.style.display = 'none';
@@ -71,16 +73,12 @@
       const overallStart = Date.now();
 
       try {
-        // Pyodide 로딩 (이미 로드됐으면 스킵)
+        // Pyodide 로딩
         step2.textContent = '2. Pyodide 로딩 중...';
-        if (!pyodide) {
-          const loadStart = Date.now();
-          pyodide = await loadPyodide();
-          const loadMs = Math.round((Date.now() - loadStart) / 1000);
-          step2.textContent = `2. Pyodide 로딩 완료 (${loadMs}초)`;
-        } else {
-          step2.textContent = '2. Pyodide 이미 로드됨';
-        }
+        const loadStart = Date.now();
+        pyodide = await loadPyodide();
+        const loadMs = Math.round((Date.now() - loadStart) / 1000);
+        step2.textContent = `2. Pyodide 로딩 완료 (${loadMs}초)`;
 
         // 패키지 설치
         step3.textContent = '3. numpy, pandas, scipy 설치 중...';
@@ -89,36 +87,46 @@
         const pkgMs = Math.round((Date.now() - pkgStart) / 1000);
         step3.textContent = `3. 패키지 설치 완료 (${pkgMs}초)`;
 
-        // CSV 파일을 Pyodide FS에 쓰기
-        step4.textContent = '4. CSV를 브라우저 메모리에 읽는 중...';
+        // CSV 파일을 ArrayBuffer로 읽고 Uint8Array로 Pyodide FS에 쓰기 (UTF-16 지원)
+        step4.textContent = '4. CSV를 ArrayBuffer로 읽는 중...';
         const csvStart = Date.now();
-        const csvText = await selectedFile.text();
+        const csvBuffer = await selectedFile.arrayBuffer();
+        const csvBytes = new Uint8Array(csvBuffer);
         const csvMs = Math.round((Date.now() - csvStart) / 1000);
-        step4.textContent = `4. CSV 읽음 (${csvMs}초, ${csvText.length}자)`;
+        step4.textContent = `4. CSV 읽음 (${csvMs}초, ${csvBytes.length}바이트)`;
 
         // Pyodide FS에 CSV 쓰기
         const csvPath = '/tmp/input.csv';
-        pyodide.FS.writeFile(csvPath, csvText);
+        pyodide.FS.writeFile(csvPath, csvBytes);
 
-        // analyze_wafer.py 내용을 읽어 문자열에 담기
-        step5.textContent = '5. 분석 스크립트 준비 중...';
+        // analyze_wafer.py를 fetch로 받아 Pyodide FS에 쓰기
+        step5.textContent = '5. 분석 스크립트 다운로드 중...';
+        const scriptStart = Date.now();
         const scriptResponse = await fetch('scripts/analyze_wafer.py');
         const scriptText = await scriptResponse.text();
+        const scriptMs = Math.round((Date.now() - scriptStart) / 1000);
+        step5.textContent = `5. 스크립트 다운로드 완료 (${scriptMs}초, ${scriptText.length}자)`;
 
-        // 분석 실행
+        const scriptPath = '/tmp/analyze_wafer.py';
+        pyodide.FS.writeFile(scriptPath, scriptText);
+
+        // 분석 실행: runpy.run_path 사용
+        step6.textContent = '6. analyze_wafer.py 실행 중...';
         const analyzeStart = Date.now();
-        step5.textContent = '5. analyze_wafer.py 실행 중...';
 
-        // sys.argv 설정 및 main() 호출
         await pyodide.runPythonAsync(`
 import sys
+import runpy
+
+# 명령행 인자 설정: analyze_wafer.py <csv> --out <출력파일>
 sys.argv = ['analyze_wafer.py', '${csvPath}', '--out', '/tmp/result.json']
-exec(r"""
-${scriptText.replace(/"""/g, '\\\\"').replace(/`/g, '')}
-""")
+
+# 스크립트 실행
+runpy.run_path('${scriptPath}', run_name='__main__')
 `);
+
         const analyzeMs = Math.round((Date.now() - analyzeStart) / 1000);
-        step5.textContent = `5. 분석 완료 (${analyzeMs}초)`;
+        step6.textContent = `6. 분석 완료 (${analyzeMs}초)`;
 
         // 결과 JSON 읽기
         const resultText = pyodide.FS.readFile('/tmp/result.json', 'utf-8');
@@ -126,11 +134,12 @@ ${scriptText.replace(/"""/g, '\\\\"').replace(/`/g, '')}
 
         const totalSec = Math.round((Date.now() - overallStart) / 1000);
 
-        // 결과 표시
+        // 결과 표시 (analyze_wafer.py 출력 구조 기준)
+        // meta.wafers: 제품 수, all_wafers[].fail_rate: 불량률
         const waferCount = result.meta.wafers;
         const failCount = result.all_wafers.filter(w => w.fail_rate > 0).length;
 
-        resultLine.innerHTML = `<span class="done">✓ 완료</span> — 전체 ${totalSec}초 (Pyodide 로딩 + 패키지 ${step2.textContent.match(/(\\d+)초/)?.[1] || '?'}초, 패키지 설치 ${step3.textContent.match(/(\\d+)초/)?.[1] || '?'}초, CSV 읽기 ${step4.textContent.match(/(\\d+)초/)?.[1] || '?'}초, 분석 ${analyzeMs}초)`;
+        resultLine.innerHTML = `<span class="done">✓ 완료</span> — 전체 ${totalSec}초`;
         resultBox.textContent = JSON.stringify(result, null, 2);
         resultBox.style.display = 'block';
 
@@ -141,8 +150,15 @@ ${scriptText.replace(/"""/g, '\\\\"').replace(/`/g, '')}
         status.appendChild(summaryP);
 
       } catch (err) {
+        // 오류 발생 시 단계 번호와 오류 메시지 표시
         resultLine.innerHTML = `<span class="error">✗ 오류</span>: ${err.message || err}`;
-        console.error(err);
+        // 현재 단계가 표시되도록 마지막 단계 텍스트도 오류와 함께 표시
+        const currentStep = step6.textContent || step5.textContent || step4.textContent || step3.textContent || step2.textContent || '';
+        if (currentStep) {
+          console.error(`[${currentStep}] 오류:`, err);
+        } else {
+          console.error('오류:', err);
+        }
       } finally {
         runBtn.disabled = false;
       }
