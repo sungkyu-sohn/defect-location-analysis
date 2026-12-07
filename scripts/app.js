@@ -108,10 +108,28 @@ function renderFailures() {
     failureList.appendChild(createFailureItem(w, 'reference', true));
   });
   
-  // Reference items without anomaly (collapsible)
-  referenceWithoutAnomaly.forEach(w => {
-    failureList.appendChild(createFailureItem(w, 'reference', false));
-  });
+  // "참고 N개 보기" 버튼 (참고 제품이 있고 이상 징후가 없는 제품이 있을 때)
+  if (referenceWithoutAnomaly.length > 0) {
+    // 참고 제품 컨테이너 (기본 숨김)
+    const refList = document.createElement('div');
+    refList.id = 'reference-list';
+    refList.hidden = true;
+    referenceWithoutAnomaly.forEach(w => {
+      refList.appendChild(createFailureItem(w, 'reference', false));
+    });
+    
+    const viewMoreBtn = document.createElement('button');
+    viewMoreBtn.className = 'view-more-reference-btn';
+    const refCount = referenceWithoutAnomaly.length;
+    viewMoreBtn.textContent = `참고 ${refCount}개 보기`;
+    viewMoreBtn.onclick = () => {
+      refList.hidden = !refList.hidden;
+      viewMoreBtn.textContent = refList.hidden ? `참고 ${refCount}개 보기` : `참고 ${refCount}개 접기`;
+    };
+    
+    failureList.appendChild(viewMoreBtn);
+    failureList.appendChild(refList);
+  }
   
   // No failures count
   if (noFail.length > 0) {
@@ -124,8 +142,9 @@ function renderFailures() {
 
 // Create failure item element
 function createFailureItem(wafer, level, isAnomalyReference) {
+  const cls = level === '긴급' ? 'alert' : level === '주의' ? 'warn' : 'reference';
   const div = document.createElement('div');
-  div.className = `failure-item ${level}`;
+  div.className = `failure-item ${cls}`;
   
   // Header
   const header = document.createElement('div');
@@ -148,34 +167,25 @@ function createFailureItem(wafer, level, isAnomalyReference) {
   
   // Badge
   const badge = document.createElement('span');
-  badge.className = `failure-badge ${level}`;
+  badge.className = `failure-badge ${cls}`;
   badge.textContent = level === '긴급' ? '긴급' : level === '주의' ? '주의' : '참고';
   header.appendChild(badge);
   
   // Rate
   const rateSpan = document.createElement('span');
-  rateSpan.className = `failure-rate ${level}`;
+  rateSpan.className = `failure-rate ${cls}`;
   rateSpan.textContent = `${(wafer.fail_rate * 100).toFixed(1)}%`;
   headerContent.appendChild(document.createTextNode(' '));
   headerContent.appendChild(rateSpan);
   
   header.appendChild(headerContent);
   
-  // Toggle for reference items
-  if (level === '참고' && !isAnomalyReference) {
-    const toggle = document.createElement('button');
-    toggle.className = 'reference-toggle';
-    toggle.textContent = '펼치기';
-    toggle.onclick = () => {
-      toggle.classList.toggle('open');
-      const body = div.querySelector('.failure-body');
-      body.classList.toggle('hidden');
-      toggle.textContent = toggle.classList.contains('open') ? '접기' : '펼치기';
-    };
-    header.appendChild(toggle);
-  }
-  
   div.appendChild(header);
+  
+  // has-anomaly 클래스 추가 (참고 N개 보기 버튼에서 제외용)
+  if (cls === 'reference' && isAnomalyReference) {
+    div.classList.add('has-anomaly');
+  }
   
   // Reason
   const reason = document.createElement('div');
@@ -188,32 +198,6 @@ function createFailureItem(wafer, level, isAnomalyReference) {
   reason.textContent = reasonText;
   
   div.appendChild(reason);
-  
-  // Body (hidden by default for reference items)
-  if (level === '참고') {
-    const body = document.createElement('div');
-    body.className = 'failure-body hidden';
-    
-    if (wafer.zone_fail_rate) {
-      const zoneDiv = document.createElement('div');
-      zoneDiv.style.marginTop = '0.5rem';
-      zoneDiv.style.fontSize = '0.875rem';
-      zoneDiv.style.color = '#4b5563';
-      zoneDiv.textContent = `영역별 불량률: 가장자리 ${(wafer.zone_fail_rate['가장자리'] * 100).toFixed(1)}%, 중앙 ${(wafer.zone_fail_rate['중앙'] * 100).toFixed(1)}%, 중간 ${(wafer.zone_fail_rate['중간'] * 100).toFixed(1)}%`;
-      body.appendChild(zoneDiv);
-    }
-    
-    if (wafer.anomalies && wafer.anomalies.length > 0) {
-      const anomaliesDiv = document.createElement('div');
-      anomaliesDiv.style.marginTop = '0.5rem';
-      anomaliesDiv.style.fontSize = '0.875rem';
-      anomaliesDiv.style.color = '#4b5563';
-      anomaliesDiv.textContent = `이상 징후: ${wafer.anomalies.map(a => a.text).join(', ')}`;
-      body.appendChild(anomaliesDiv);
-    }
-    
-    div.appendChild(body);
-  }
   
   return div;
 }
