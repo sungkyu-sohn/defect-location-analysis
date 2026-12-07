@@ -1,6 +1,6 @@
 // Vercel 서버리스 함수: 솔라 프로 해석
 // 환경변수: UPSTAGE_API_KEY (Vercel 프로젝트 설정에서 설정)
-// 모델: solar-pro-4 (Upstage 공식 문서 기준)
+// 모델: solar-pro4 (Upstage 공식 문서 기준)
 // API: OpenAI 호환 Chat Completions (POST /v1/chat/completions)
 
 export default async function handler(req, res) {
