@@ -549,16 +549,49 @@ async function fetchInterpretation(summary) {
     
     const data = await response.json();
     
-    // 검증
+    // 검증 (1차)
     const validationResult = validateResponse(summary, data);
     if (!validationResult.valid) {
-      console.warn('검증 실패:', validationResult.reason);
-      showInterpretationError('해석 문장을 검증할 수 없어 템플릿만 표시합니다.');
-      buildAndShowInspectionRequest(null);
-      return;
+      console.warn('검증 실패 (1차):', validationResult.reason);
+      // 1회 재시도 (로딩 유지)
+      try {
+        const retryResponse = await fetch('/api/interpret', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ summary: summary }),
+          signal: AbortSignal.timeout(25000),
+        });
+        if (!retryResponse.ok) {
+          const retryErrorData = await retryResponse.json().catch(() => ({}));
+          throw new Error(retryErrorData.error || `HTTP 오류: ${retryResponse.status}`);
+        }
+        const retryData = await retryResponse.json();
+        const retryValidationResult = validateResponse(summary, retryData);
+        if (!retryValidationResult.valid) {
+          console.warn('검증 실패 (2차):', retryValidationResult.reason);
+          showInterpretationError('해석 문장을 검증할 수 없어 템플릿만 표시합니다.');
+          buildAndShowInspectionRequest(null);
+          return;
+        }
+        // 재시도 성공 → 해석 표시
+        interpretationLoading.hidden = true;
+        interpretationLoading.style.display = 'none';
+        requestLoading.hidden = true;
+        requestLoading.style.display = 'none';
+        interpretationContent.innerHTML = retryData.interpretation;
+        interpretationSection.hidden = false;
+        interpretationSection.style.display = 'block';
+        buildAndShowInspectionRequest(retryData.request_summary);
+        return;
+      } catch (retryError) {
+        console.error('재시도 오류:', retryError);
+        showInterpretationError('해석 문장을 검증할 수 없어 템플릿만 표시합니다.');
+        buildAndShowInspectionRequest(null);
+        return;
+      }
     }
     
-    // 해석 표시
+    // 해석 표시 (1차 성공)
     interpretationLoading.hidden = true;
     interpretationLoading.style.display = 'none';
     requestLoading.hidden = true;
@@ -617,6 +650,9 @@ function validateResponse(summary, response) {
   }
   collectRates(summary);
   
+  // 고정 기준값 10%는 입력에 없어도 항상 허용
+  inputRates.add(0.10);
+  
   // 퍼센트 숫자(15.9% 형태)만 검증, 정수는 검증하지 않음
   const pctPattern = /(\d+\.?\d*)\s*%/g;
   
@@ -629,7 +665,7 @@ function validateResponse(summary, response) {
       const rateValue = pctValue / 100;
       let found = false;
       for (const inputRate of inputRates) {
-        if (Math.abs(rateValue - inputRate) <= 0.001) {
+        if (Math.abs(rateValue - inputRate) <= 0.005) {
           found = true;
           break;
         }
