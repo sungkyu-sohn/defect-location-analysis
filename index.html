@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>제조 불량 위치 분석 서비스</title>
+  <link rel="stylesheet" href="styles/main.css">
+</head>
+<body>
+  <header>
+    <h1>제조 불량 위치 분석 서비스</h1>
+    <p class="subtitle">위치(X, Y)별 불량 값이 담긴 파일에서 불량이 심한 제품부터 근거와 함께 정리해 주는 서비스입니다.</p>
+  </header>
+
+  <main>
+    <section class="samples">
+      <h2>샘플 데이터</h2>
+      <p class="samples-note">아래 샘플은 합성 데이터입니다.</p>
+      <button type="button" class="sample-btn" data-sample="semiconductor">반도체 웨이퍼 샘플</button>
+      <button type="button" class="sample-btn" data-sample="display">디스플레이 패널 샘플</button>
+    </section>
+
+    <section class="summary" id="summary" hidden>
+      <h2>요약</h2>
+      <div class="summary-grid">
+        <div class="summary-card">
+          <span class="summary-label">전체 제품 수</span>
+          <span class="summary-value" id="total-products">-</span>
+        </div>
+        <div class="summary-card">
+          <span class="summary-label">불량이 있는 제품 수</span>
+          <span class="summary-value" id="fail-products">-</span>
+        </div>
+        <div class="summary-card">
+          <span class="summary-label">우선 확인 기준(10%) 이상 제품 수</span>
+          <span class="summary-value" id="alert-products">-</span>
+        </div>
+        <div class="summary-card">
+          <span class="summary-label">그중 긴급</span>
+          <span class="summary-value" id="urgent-count">-</span>
+        </div>
+        <div class="summary-card">
+          <span class="summary-label">그중 주의</span>
+          <span class="summary-value" id="warn-count">-</span>
+        </div>
+        <div class="summary-card">
+          <span class="summary-label">이상 징후 있는 제품 수</span>
+          <span class="summary-value" id="anomaly-products">-</span>
+        </div>
+        <div class="summary-card">
+          <span class="summary-label">중복 행 제거 수</span>
+          <span class="summary-value" id="deduplicated">-</span>
+        </div>
+      </div>
+    </section>
+
+    <section class="failures" id="failures" hidden>
+      <h2>불량 제품 목록</h2>
+      <div class="failure-list" id="failure-list"></div>
+      <div class="no-failures" id="no-failures" hidden>
+        <p>불량이 없는 제품은 <span id="no-fail-count">0</span>개입니다.</p>
+      </div>
+    </section>
+
+    <section class="anomalies" id="anomalies" hidden>
+      <h2>이상 징후</h2>
+      <div class="anomaly-tabs" id="anomaly-tabs"></div>
+      <div class="anomaly-content" id="anomaly-content"></div>
+      <div class="repeat-positions-card" id="repeat-positions-card" hidden>
+        <h3>반복 불량 위치</h3>
+        <div id="repeat-positions-content"></div>
+      </div>
+      <div class="lot-bias-card" id="lot-bias-card" hidden>
+        <h3>로트 몰림</h3>
+        <div id="lot-bias-content"></div>
+      </div>
+    </section>
+
+    <section class="comparison" id="comparison" hidden>
+      <h2>로트별·영역별 비교</h2>
+      <div class="lots-table-wrapper">
+        <h3>로트별 요약</h3>
+        <table class="data-table" id="lots-table">
+          <thead>
+            <tr>
+              <th>로트</th>
+              <th>제품 수</th>
+              <th>평균 불량률</th>
+              <th>긴급</th>
+              <th>주의</th>
+              <th>참고</th>
+            </tr>
+          </thead>
+          <tbody id="lots-body"></tbody>
+        </table>
+      </div>
+      <div class="zone-overall-card" id="zone-overall-card" hidden>
+        <h3>영역별 평균 불량률</h3>
+        <div id="zone-overall-content"></div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <p>통계적 선별 결과이며 원인을 단정하지 않습니다.</p>
+    <p class="data-processing">데이터 처리 내역: 원본 행 수 <span id="original-rows">-</span>, 중복 제거 수 <span id="dedup-rows">-</span>, 제품 수 <span id="product-count">-</span></p>
+    <p class="synthetic-note">샘플은 합성 데이터입니다.</p>
+  </footer>
+
+  <script src="scripts/app.js"></script>
+  <script>
+    // URL 파라미터로 샘플 로드
+    const params = new URLSearchParams(window.location.search);
+    const sample = params.get('sample');
+    if (sample === 'semiconductor' || sample === 'display') {
+      loadSample(sample);
+    }
+  </script>
+</body>
+</html>
